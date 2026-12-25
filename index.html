@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pişi su paneli</title>
+<meta name="claude:search" content="Kedi su makinesi için telefon paneli. Bugün içilen su miktarı, kaç kez su içildiği, son içiş saati, temiz ve atık su tanklarının doluluğu ve son 7 günün grafiği tek ekranda görünür. Şimdilik örnek verilerle çalışır; su kabı, akıllı kedi suluğu veya pet fountain takip paneline benzer.">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b8fd6">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pişi">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<script src="config.js"></script>
+<style>
+/* Tasarım: su mavisi vurgu, soğuk gri zemin, telefon için tek sütun. Veri tek bir nesneden (veri) gelir, ESP32 sürümünde fetch ile değişir. */
+:root {
+  --bg: #edf2fb;
+  --surface: #ffffff;
+  --ink: #15203a;
+  --muted: #5b6784;
+  --line: #dbe3f3;
+  --accent: #0b8fd6;
+  --accent-soft: #d9eefb;
+  --violet: #6c5ce7;
+  --violet-soft: #e6e2fd;
+  --coral: #e8553a;
+  --coral-soft: #ffe3db;
+  --mint: #12906c;
+  --mint-soft: #d6f4ea;
+  --sun: #ffc24b;
+  --warn: #a86400;
+  --crit: #b3382c;
+  --hero: linear-gradient(135deg, #0b8fd6 0%, #5a5be8 100%);
+  --bar: linear-gradient(180deg, #2bb6ee, #5a5be8);
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0b1020; --surface: #151c33; --ink: #eaf0ff; --muted: #9aa8cc; --line: #26304f;
+    --accent: #52c1f2; --accent-soft: #12304a; --violet: #a597ff; --violet-soft: #272355;
+    --coral: #ff8f76; --coral-soft: #4a2620; --mint: #4fd8ac; --mint-soft: #123c33;
+    --warn: #e0a23a; --crit: #ef7b6d;
+    --hero: linear-gradient(135deg, #0a5f9a 0%, #3b3bb5 100%);
+    --bar: linear-gradient(180deg, #52c1f2, #7b6cf5);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0b1020; --surface: #151c33; --ink: #eaf0ff; --muted: #9aa8cc; --line: #26304f;
+  --accent: #52c1f2; --accent-soft: #12304a; --violet: #a597ff; --violet-soft: #272355;
+  --coral: #ff8f76; --coral-soft: #4a2620; --mint: #4fd8ac; --mint-soft: #123c33;
+  --warn: #e0a23a; --crit: #ef7b6d;
+  --hero: linear-gradient(135deg, #0a5f9a 0%, #3b3bb5 100%);
+  --bar: linear-gradient(180deg, #52c1f2, #7b6cf5);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); background: var(--bg); color: var(--ink); font-family: var(--font); line-height: 1.4; }
+h1, h2, p { margin: 0; text-wrap: balance; }
+.num { font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<div id="ornek" style="background:var(--violet-soft);color:var(--ink);font-size:13px;text-align:center;padding:6px 16px;">
+  Örnek veri gösteriliyor. Gerçek veri, makine bağlanınca gelecek.
+</div>
+
+<main style="max-width:480px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:14px;">
+
+<style>
+.head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.head h1 { font-size:30px; font-weight:800; letter-spacing:-0.02em; background:var(--hero); -webkit-background-clip:text; background-clip:text; color:transparent; width:fit-content; }
+.head .alt { color:var(--muted); font-size:13px; margin-top:2px; }
+.pill { display:inline-flex; align-items:center; gap:7px; padding:6px 12px; border-radius:999px; font-size:13px; font-weight:600; background:var(--mint-soft); color:var(--mint); white-space:nowrap; }
+.pill i { width:8px; height:8px; border-radius:50%; background:currentColor; display:block; }
+.pill.sakin { background:var(--violet-soft); color:var(--violet); }
+</style>
+<header class="head">
+  <div>
+    <h1>Pişi</h1>
+    <p class="alt" id="guncelleme">Son güncelleme</p>
+  </div>
+  <span class="pill sakin" id="durum"><i></i><span id="durum-yazi">Yakında değil</span></span>
+</header>
+
+<style>
+.card { background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:16px; }
+.hero { background:var(--hero); border-color:transparent; color:#fff; box-shadow:0 8px 24px -10px rgba(60,70,220,.55); }
+.card h2 { font-size:13px; font-weight:650; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; margin-bottom:12px; }
+.hero { display:grid; grid-template-columns:132px 1fr; gap:16px; align-items:center; }
+.ring { position:relative; width:132px; height:132px; }
+.ring svg { width:100%; height:100%; transform:rotate(-90deg); }
+.ring .iz { stroke:rgba(255,255,255,.25); }
+.ring .dolu { stroke:#ffd36b; stroke-linecap:round; transition:stroke-dashoffset .6s ease; }
+.ring .orta { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; }
+.ring .orta b { font-size:34px; font-weight:750; line-height:1; }
+.ring .orta span { font-size:13px; color:rgba(255,255,255,.85); margin-top:2px; }
+.hero .metin { display:flex; flex-direction:column; gap:6px; }
+.hero .buyuk { font-size:15px; font-weight:650; }
+.hero .kucuk { font-size:13px; color:rgba(255,255,255,.88); }
+</style>
+<section class="card hero" aria-label="Bugünkü su">
+  <div class="ring" role="img" id="halka-etiket">
+    <svg viewBox="0 0 120 120" aria-hidden="true">
+      <circle class="iz" cx="60" cy="60" r="52" fill="none" stroke-width="12"></circle>
+      <circle class="dolu" id="halka" cx="60" cy="60" r="52" fill="none" stroke-width="12" stroke-dasharray="326.73" stroke-dashoffset="326.73"></circle>
+    </svg>
+    <div class="orta"><b class="num" id="ml">0</b><span>ml bugün</span></div>
+  </div>
+  <div class="metin">
+    <p class="buyuk" id="hedef-yazi"></p>
+    <p class="kucuk" id="hedef-alt"></p>
+  </div>
+</section>
+
+<style>
+.uc { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+.mini { background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:12px; min-width:0; }
+.mini span { display:block; font-size:12px; color:var(--muted); }
+.mini b { display:block; font-size:24px; font-weight:750; margin-top:4px; line-height:1.1; }
+.mini small { display:block; font-size:12px; color:var(--muted); margin-top:3px; }
+.mini { border-color:transparent; }
+.mini:nth-child(1) { background:var(--coral-soft); } .mini:nth-child(1) b { color:var(--coral); }
+.mini:nth-child(2) { background:var(--violet-soft); } .mini:nth-child(2) b { color:var(--violet); }
+.mini:nth-child(3) { background:var(--mint-soft); } .mini:nth-child(3) b { color:var(--mint); }
+</style>
+<section class="uc" aria-label="Özet">
+  <div class="mini"><span>İçiş sayısı</span><b class="num" id="sayi">0</b><small>bugün</small></div>
+  <div class="mini"><span>Son içiş</span><b class="num" id="son">--:--</b><small id="son-once"></small></div>
+  <div class="mini"><span>Ortalama</span><b class="num" id="ort">0</b><small>ml / içiş</small></div>
+</section>
+
+<style>
+.tank { display:flex; flex-direction:column; gap:6px; }
+.tank + .tank { margin-top:14px; }
+.tank .satir { display:flex; justify-content:space-between; align-items:baseline; gap:8px; font-size:14px; }
+.tank .satir b { font-weight:650; }
+.tank .satir span { color:var(--muted); font-size:13px; }
+.cubuk { height:12px; border-radius:999px; background:var(--line); overflow:hidden; }
+.cubuk > div { height:100%; border-radius:999px; background:var(--bar); background:linear-gradient(90deg,#2bb6ee,#5a5be8); transition:width .6s ease; }
+.cubuk.atik > div { background:linear-gradient(90deg,var(--sun),var(--coral)); }
+.cubuk > div.uyari, .cubuk.atik > div.uyari { background:var(--warn); }
+.cubuk > div.kritik, .cubuk.atik > div.kritik { background:var(--crit); }
+.not { font-size:13px; margin-top:12px; padding:10px 12px; border-radius:10px; background:var(--mint-soft); color:var(--ink); display:flex; gap:8px; align-items:flex-start; }
+.not.uyari { background:color-mix(in srgb, var(--warn) 16%, var(--surface)); }
+.not.kritik { background:color-mix(in srgb, var(--crit) 16%, var(--surface)); }
+</style>
+<section class="card" aria-label="Tanklar">
+  <h2>Tanklar</h2>
+  <div class="tank">
+    <div class="satir"><b>Temiz su</b><span class="num" id="temiz-yazi"></span></div>
+    <div class="cubuk"><div id="temiz-cubuk" style="width:0"></div></div>
+  </div>
+  <div class="tank">
+    <div class="satir"><b>Atık su çekmecesi</b><span class="num" id="atik-yazi"></span></div>
+    <div class="cubuk atik"><div id="atik-cubuk" style="width:0"></div></div>
+  </div>
+  <p class="not" id="not"></p>
+</section>
+
+<style>
+.grafik { position:relative; height:170px; display:grid; grid-template-columns:repeat(7,1fr); gap:8px; align-items:end; padding-top:22px; }
+.grafik .sutun { display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%; gap:4px; min-width:0; }
+.grafik .deger { font-size:11px; color:var(--muted); position:relative; z-index:1; background:var(--surface); padding:0 3px; border-radius:3px; }
+.grafik .cubukc { width:100%; max-width:34px; border-radius:6px 6px 2px 2px; background:var(--bar); min-height:3px; }
+.grafik .sutun.bugun .cubukc { background:repeating-linear-gradient(135deg, var(--coral) 0 5px, color-mix(in srgb, var(--coral) 55%, var(--surface)) 5px 10px); }
+.grafik .gun { font-size:12px; color:var(--muted); }
+.grafik .sutun.bugun .gun { color:var(--ink); font-weight:650; }
+.hedef-cizgi { position:absolute; left:0; right:0; border-top:1.5px dashed var(--muted); opacity:.7; pointer-events:none; }
+.hedef-cizgi span { position:absolute; right:0; top:-17px; font-size:11px; color:var(--muted); background:var(--surface); padding-left:4px; }
+</style>
+<section class="card" aria-label="Son 7 gün">
+  <h2>Son 7 gün (ml)</h2>
+  <div class="grafik" id="grafik"></div>
+</section>
+
+<style>
+.liste { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; }
+.liste li { display:grid; grid-template-columns:54px 1fr auto; gap:10px; align-items:center; padding:10px 0; border-top:1px solid var(--line); font-size:14px; }
+.liste li:first-child { border-top:0; padding-top:0; }
+.liste .saat { font-weight:650; }
+.liste .sure { color:var(--muted); font-size:13px; }
+.liste .miktar { font-weight:700; color:var(--violet); }
+.liste li:first-child .saat { color:var(--coral); }
+</style>
+<section class="card" aria-label="Bugünkü içişler">
+  <h2>Bugünkü içişler</h2>
+  <ul class="liste" id="liste"></ul>
+</section>
+
+<p style="font-size:12px;color:var(--muted);text-align:center;padding:4px 0 12px;">Miktarlar tartıdan hesaplanır ve yaklaşık değerlerdir (yaklaşık ±5 ml).</p>
+
+</main>
+
+<script>
+/* Örnek veri. ESP32 sürümünde bu nesne fetch('/api/durum') cevabından gelecek. */
+const veri = {
+  ad: "Pişi",
+  guncelleme: "14:32",
+  yakinda: false,              // BLE etiketi görüyor mu
+  hedefMl: 150,
+  bugun: [                     // saat, ml, süre (sn)
+    { saat: "06:41", ml: 8,  sn: 24 },
+    { saat: "07:25", ml: 11, sn: 31 },
+    { saat: "08:52", ml: 9,  sn: 26 },
+    { saat: "10:03", ml: 7,  sn: 19 },
+    { saat: "11:30", ml: 12, sn: 35 },
+    { saat: "12:48", ml: 8,  sn: 22 },
+    { saat: "13:20", ml: 10, sn: 28 },
+    { saat: "13:58", ml: 9,  sn: 25 },
+    { saat: "14:12", ml: 13, sn: 38 }
+  ],
+  hafta: [                     // eskiden yeniye, sonuncusu bugün
+    { gun: "Paz", ml: 138 }, { gun: "Pzt", ml: 152 }, { gun: "Sal", ml: 127 },
+    { gun: "Çar", ml: 168 }, { gun: "Per", ml: 149 }, { gun: "Cum", ml: 160 },
+    { gun: "Cmt", ml: 87 }
+  ],
+  temiz: { ml: 1020, kapasite: 1430 },
+  atik:  { ml: 160,  kapasite: 716 }
+};
+
+const $ = id => document.getElementById(id);
+const topla = (a, f) => a.reduce((s, x) => s + f(x), 0);
+const dk = s => { const [h, m] = s.split(":").map(Number); return h * 60 + m; };
+
+function ciz(v) {
+  const toplam = topla(v.bugun, x => x.ml);
+  const adet = v.bugun.length;
+  const oran = Math.min(toplam / v.hedefMl, 1);
+
+  document.title = v.ad + " su paneli";
+  $("guncelleme").textContent = "Son güncelleme " + v.guncelleme;
+  $("durum").className = "pill " + (v.yakinda ? "" : "sakin");
+  $("durum-yazi").textContent = v.yakinda ? "Su başında" : "Yakında değil";
+
+  $("ml").textContent = toplam;
+  $("halka").style.strokeDashoffset = 326.73 * (1 - oran);
+  $("halka-etiket").setAttribute("aria-label", toplam + " ml, hedefin yüzde " + Math.round(oran * 100));
+  $("hedef-yazi").textContent = "Günlük hedefin %" + Math.round(toplam / v.hedefMl * 100) + "'i";
+  $("hedef-alt").textContent = toplam >= v.hedefMl
+    ? v.ad + " bugünkü hedefine ulaştı."
+    : "Hedefe " + (v.hedefMl - toplam) + " ml kaldı (hedef " + v.hedefMl + " ml).";
+
+  $("sayi").textContent = adet;
+  $("ort").textContent = adet ? (toplam / adet).toFixed(1).replace(".", ",") : "0";
+  if (adet) {
+    const son = v.bugun[adet - 1].saat;
+    $("son").textContent = son;
+    const fark = dk(v.guncelleme) - dk(son);
+    $("son-once").textContent = fark < 0 ? "" : fark < 60 ? fark + " dk önce" : Math.floor(fark / 60) + " sa önce";
+  }
+
+  const tp = Math.round(v.temiz.ml / v.temiz.kapasite * 100);
+  const ap = Math.round(v.atik.ml / v.atik.kapasite * 100);
+  $("temiz-yazi").textContent = v.temiz.ml + " / " + v.temiz.kapasite + " ml · %" + tp;
+  $("atik-yazi").textContent = v.atik.ml + " / " + v.atik.kapasite + " ml · %" + ap;
+  $("temiz-cubuk").style.width = tp + "%";
+  $("atik-cubuk").style.width = ap + "%";
+  $("temiz-cubuk").className = tp < 10 ? "kritik" : tp < 25 ? "uyari" : "";
+  $("atik-cubuk").className = ap > 90 ? "kritik" : ap > 75 ? "uyari" : "";
+
+  const n = $("not");
+  if (tp < 10) { n.className = "not kritik"; n.textContent = "Temiz su bitmek üzere. Hazneyi doldurun."; }
+  else if (ap > 90) { n.className = "not kritik"; n.textContent = "Atık çekmecesi dolmak üzere. Boşaltın."; }
+  else if (tp < 25) { n.className = "not uyari"; n.textContent = "Temiz su azalıyor. Yakında doldurmanız gerekir."; }
+  else if (ap > 75) { n.className = "not uyari"; n.textContent = "Atık çekmecesi dolmaya yaklaşıyor."; }
+  else { n.className = "not"; n.textContent = "Her şey yolunda. Tanklarda yeterli yer ve su var."; }
+
+  const tavan = 200;
+  const g = $("grafik");
+  g.innerHTML = '<div class="hedef-cizgi" style="bottom:calc(21px + (100% - 62px) * ' + (v.hedefMl / tavan) + ')"><span>hedef ' + v.hedefMl + '</span></div>';
+  v.hafta.forEach((d, i) => {
+    const bugun = i === v.hafta.length - 1;
+    const s = document.createElement("div");
+    s.className = "sutun" + (bugun ? " bugun" : "");
+    s.innerHTML = '<span class="deger num">' + d.ml + '</span>' +
+      '<div class="cubukc" style="height:calc((100% - 40px) * ' + Math.min(d.ml / tavan, 1) + ')"></div>' +
+      '<span class="gun">' + (bugun ? "Bugün" : d.gun) + '</span>';
+    g.appendChild(s);
+  });
+
+  const l = $("liste");
+  l.innerHTML = "";
+  v.bugun.slice().reverse().forEach(x => {
+    const li = document.createElement("li");
+    li.innerHTML = '<span class="saat num">' + x.saat + '</span>' +
+      '<span class="sure num">' + x.sn + ' sn</span>' +
+      '<span class="miktar num">' + x.ml + ' ml</span>';
+    l.appendChild(li);
+  });
+}
+ciz(veri);
+
+/* Veri kaynağı: config.js'deki adres, yoksa ESP32'nin /api/durum adresi. Ulaşılamazsa örnek veri kalır. */
+function cek() {
+  const adres = (window.KEDISU && window.KEDISU.veriAdresi) || "/api/durum";
+  fetch(adres, { cache: "no-store" }).then(r => r.ok ? r.json() : Promise.reject()).then(v => {
+    if (!v || !v.bugun) v.bugun = [];
+    if (!v.hafta) v.hafta = [];
+    $("ornek").style.display = v.ornek ? "" : "none";
+    ciz(v);
+  }).catch(() => {});
+}
+cek();
+setInterval(cek, 5000);
+
+if ("serviceWorker" in navigator && location.protocol === "https:") {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+</script>
+</body>
+</html>
